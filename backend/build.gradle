@@ -55,3 +55,11 @@ dependencyManagement {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+springBoot {
+    // Writes META-INF/build-info.properties, from which Boot creates a BuildProperties bean.
+    buildInfo {
+        // Without the build time the file only changes with the version, so builds stay up to date.
+        excludes = ['time']
+    }
+}

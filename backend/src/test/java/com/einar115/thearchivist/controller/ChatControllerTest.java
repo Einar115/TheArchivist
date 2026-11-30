@@ -129,4 +129,11 @@ class ChatControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", contains("Sabotage Studio Universe", "The Witcher")));
     }
+
+    @Test
+    void explainsAMissingCsrfToken() throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{\"question\": \"¿?\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Missing or invalid CSRF token"));
+    }
 }

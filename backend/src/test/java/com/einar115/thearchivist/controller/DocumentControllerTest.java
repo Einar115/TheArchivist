@@ -28,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
@@ -456,5 +457,21 @@ class DocumentControllerTest {
             mockMvc.perform(get(BASE_URL + "/{id}/content", DOCUMENT_ID).with(user(ADMIN)))
                     .andExpect(status().isNotFound());
         }
+    }
+
+    @Test
+    void answersUnauthenticatedRequestsWithAnErrorBody() throws Exception {
+        mockMvc.perform(get("/api/v1/documents"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.path").value("/api/v1/documents"));
+    }
+
+    @Test
+    @WithMockUser(roles = "UPLOADER")
+    void answersMissingRolesWithAnErrorBody() throws Exception {
+        mockMvc.perform(get("/api/v1/documents/{id}/content", UUID.randomUUID()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("You do not have permission to access this resource"));
     }
 }

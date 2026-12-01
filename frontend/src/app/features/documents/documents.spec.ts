@@ -190,6 +190,21 @@ describe('Documents', () => {
       expect(component.isMetadataInvalid('canonicity')).toBe(true);
     });
 
+    it('keeps the metadata dialog open when the user clicks outside it', async () => {
+      component.uploadFiles([new File(['texto'], 'nuevo-lore.pdf')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fillMetadata();
+
+      const dialog = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('[aria-labelledby="metadata-dialog-title"]')!;
+      dialog.click();
+      fixture.detectChanges();
+
+      expect(component.pendingFiles()).not.toBeNull();
+      expect(component.metadataForm.value.universe).toBe('The Witcher');
+      expect(dialog.classList).toContain('modal-static');
+    });
+
     it('applies the metadata to every file in a batch, without a shared title', () => {
       component.uploadFiles([new File(['a'], 'uno.pdf'), new File(['b'], 'dos.md')]);
       fillMetadata();

@@ -428,7 +428,8 @@
 @if (pendingFiles(); as files) {
   <div class="modal-backdrop show"></div>
   <div class="modal d-block" data-bs-theme="dark" tabindex="-1" role="dialog" aria-modal="true"
-       aria-labelledby="metadata-dialog-title" (click)="onBackdropClick($event)">
+       aria-labelledby="metadata-dialog-title" [class.modal-static]="metadataNudge()"
+       (click)="onMetadataBackdropClick($event)">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-lg-down">
       <form class="modal-content" [formGroup]="metadataForm" (ngSubmit)="submitMetadata()" novalidate>
         <div class="modal-header">

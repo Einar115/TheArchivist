@@ -111,6 +111,8 @@ export class Documents {
   // Files waiting for their metadata; the submit dialog is open while this is set.
   readonly pendingFiles = signal<File[] | null>(null);
   readonly metadataSubmitted = signal(false);
+  // Briefly true after a click outside the metadata dialog, to nudge it with Bootstrap's .modal-static.
+  readonly metadataNudge = signal(false);
 
   // Limits mirror the @Size constraints on DocumentMetadataRequest.
   readonly metadataForm = inject(FormBuilder).nonNullable.group({
@@ -328,6 +330,14 @@ export class Documents {
 
   onBackdropClick(event: MouseEvent): void {
     if (event.target === event.currentTarget) this.closeDialog();
+  }
+
+  // A stray click outside would throw away the metadata typed so far, so it does not close the dialog: like
+  // Bootstrap's data-bs-backdrop="static", the dialog only nudges to show it is still waiting. Cancel and Esc close it.
+  onMetadataBackdropClick(event: MouseEvent): void {
+    if (event.target !== event.currentTarget) return;
+    this.metadataNudge.set(true);
+    setTimeout(() => this.metadataNudge.set(false), 200);
   }
 
   onReasonInput(event: Event): void {

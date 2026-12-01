@@ -1,3 +1,13 @@
+server:
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: ARCHIVIST_SESSION
+        http-only: true
+        same-site: lax
+        path: /
+        
 app:
   bootstrap:
     # Password of the administrator created on a fresh install. Override it in every real deployment.

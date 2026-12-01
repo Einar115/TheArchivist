@@ -1,13 +1,3 @@
-server:
-  servlet:
-    session:
-      timeout: 30m
-      cookie:
-        name: ARCHIVIST_SESSION
-        http-only: true
-        same-site: lax
-        path: /
-
 spring:
   autoconfigure:
     exclude:

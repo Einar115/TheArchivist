@@ -64,7 +64,20 @@ describe('Documents', () => {
     component = fixture.componentInstance;
     httpMock = TestBed.inject(HttpTestingController);
     flushList(docs);
+    // The approved universes, suggested in the upload dialog together with those of the list.
+    httpMock.expectOne({ method: 'GET', url: '/api/v1/chat/universes' }).flush(['Sabotage Studio Universe']);
     await fixture.whenStable();
+  }
+
+  // The metadata of each upload request, keyed by file name.
+  function submittedMetadata(): Record<string, Record<string, FormDataEntryValue | null>> {
+    const fields = ['universe', 'title', 'documentType', 'canonicity', 'lang', 'author'];
+    return Object.fromEntries(
+      httpMock.match({ method: 'POST', url: `${baseUrl}/submit` }).map(request => {
+        const body = request.request.body as FormData;
+        return [(body.get('file') as File).name, Object.fromEntries(fields.map(field => [field, body.get(field)]))];
+      })
+    );
   }
 
   function fillMetadata() {
@@ -160,7 +173,7 @@ describe('Documents', () => {
 
       // Nothing is sent until the metadata dialog is submitted.
       httpMock.expectNone(`${baseUrl}/submit`);
-      expect(component.pendingFiles()?.map(file => file.name)).toEqual(['nuevo-lore.pdf']);
+      expect(component.pendingFiles()?.map(pending => pending.file.name)).toEqual(['nuevo-lore.pdf']);
 
       fillMetadata();
       component.metadataForm.controls.title.setValue('Bestiario completo');
@@ -217,6 +230,77 @@ describe('Documents', () => {
       expect(requests.every(request => !(request.request.body as FormData).has('title'))).toBe(true);
       requests.forEach(request => request.flush({ id: 'x', filename: 'x', status: 'PENDING', universe: 'The Witcher', lang: 'es' }));
       httpMock.match({ method: 'GET', url: baseUrl }).forEach(request => request.flush([HYRULE]));
+    });
+
+    it('fills the form from a file named after the pattern, and uploads what the user corrected', () => {
+      component.uploadFiles([new File(['texto'], 'SabotageStudioUniverse_TheMessenger(Game)_wiki_canon_en.pdf')]);
+
+      expect(component.filledFromName()).toBe(true);
+      expect(component.metadataForm.getRawValue()).toMatchObject({
+        universe: 'Sabotage Studio Universe',
+        title: 'The Messenger (Game)',
+        documentType: 'WIKI',
+        canonicity: 'CANON',
+        lang: 'en',
+      });
+
+      component.metadataForm.controls.canonicity.setValue('SEMI_CANON');
+      component.submitMetadata();
+
+      expect(submittedMetadata()['SabotageStudioUniverse_TheMessenger(Game)_wiki_canon_en.pdf']).toMatchObject({
+        universe: 'Sabotage Studio Universe',
+        title: 'The Messenger (Game)',
+        canonicity: 'SEMI_CANON',
+      });
+    });
+
+    it('uploads a batch of named files with the metadata of each name, without asking for shared fields', () => {
+      component.uploadFiles([
+        new File(['a'], 'SabotageStudioUniverse_TheMessenger_wiki_canon_en.pdf'),
+        new File(['b'], 'TheWitcher_Bestiary_official-guide_semi-canon_es.md'),
+      ]);
+      component.metadataForm.controls.author.setValue('Comunidad');
+
+      // The universe and canonicity left in the form are empty, yet nothing blocks the submit.
+      component.submitMetadata();
+
+      expect(submittedMetadata()).toEqual({
+        'SabotageStudioUniverse_TheMessenger_wiki_canon_en.pdf': {
+          universe: 'Sabotage Studio Universe', title: 'The Messenger', documentType: 'WIKI', canonicity: 'CANON', lang: 'en', author: 'Comunidad',
+        },
+        'TheWitcher_Bestiary_official-guide_semi-canon_es.md': {
+          universe: 'The Witcher', title: 'Bestiary', documentType: 'OFFICIAL_GUIDE', canonicity: 'SEMI_CANON', lang: 'es', author: 'Comunidad',
+        },
+      });
+    });
+
+    it('applies the form only to the files of a batch whose name does not follow the pattern', () => {
+      component.uploadFiles([new File(['a'], 'TheWitcher_Bestiary_wiki_canon_en.pdf'), new File(['b'], 'notas-sueltas.txt')]);
+
+      component.submitMetadata();
+      httpMock.expectNone(`${baseUrl}/submit`);
+
+      component.metadataForm.patchValue({ universe: 'Elden Ring', lang: 'es', canonicity: 'SPECULATION' });
+      component.submitMetadata();
+
+      const sent = submittedMetadata();
+      expect(sent['TheWitcher_Bestiary_wiki_canon_en.pdf']).toMatchObject({ universe: 'The Witcher', canonicity: 'CANON', lang: 'en' });
+      expect(sent['notas-sueltas.txt']).toMatchObject({ universe: 'Elden Ring', canonicity: 'SPECULATION', title: null });
+    });
+
+    it('suggests the universes already in the archive', async () => {
+      component.uploadFiles([new File(['texto'], 'nuevo-lore.pdf')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const options = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLOptionElement>('#known-universes option');
+      expect(Array.from(options).map(option => option.value)).toEqual([
+        'Dark Souls',
+        'Elden Ring',
+        'Sabotage Studio Universe',
+        'The Legend of Zelda',
+        'The Witcher',
+      ]);
     });
 
     it('reports a duplicate upload', () => {

@@ -1,10 +1,13 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import { Subscription, catchError, of } from 'rxjs';
 import { AuthService } from '../../core/services/auth-service';
+import { ChatService } from '../../core/services/chat-service';
 import { DocumentService } from '../../core/services/document-service';
+import { FilenameMetadata, parseDocumentFilename } from '../../core/utils/document-filename';
 import {
   Canonicity,
   DocumentMetadata,
@@ -34,6 +37,15 @@ interface Dialog {
   kind: 'preview' | 'reject' | 'delete';
   doc: DocumentSummary;
 }
+
+// A file waiting in the metadata dialog, with what its name says about it when it follows the pattern.
+interface PendingFile {
+  file: File;
+  named: FilenameMetadata | null;
+}
+
+// The fields a name following the pattern fills; the rest (work, author, origin URL) always come from the form.
+const NAMED_FIELDS = ['universe', 'title', 'documentType', 'canonicity', 'lang'] as const;
 
 type MetadataField = 'universe' | 'work' | 'lang' | 'title' | 'canonicity' | 'documentType' | 'author' | 'originUrl';
 
@@ -95,7 +107,18 @@ export class Documents {
 
   readonly isAdmin = computed(() => this.auth.user()?.roles.includes('ADMIN_DOCUMENTS') ?? false);
 
+  // The approved universes, from the chat. Without them the suggestions still offer those in the list below.
+  private readonly approvedUniverses = toSignal(
+    inject(ChatService).universes().pipe(catchError(() => of<string[]>([]))),
+    { initialValue: [] }
+  );
+
   readonly documents = signal<DocumentSummary[]>([]);
+
+  // Suggested in the universe field: reusing an existing name exactly is what lets the chat filter find every document.
+  readonly knownUniverses = computed(() =>
+    [...new Set([...this.approvedUniverses(), ...this.documents().map(doc => doc.universe)])].sort((a, b) => a.localeCompare(b))
+  );
   readonly loading = signal(true);
   readonly loadError = signal(false);
   readonly filter = signal<StatusFilter>('ALL');
@@ -109,8 +132,14 @@ export class Documents {
   readonly previewText = signal<string | null>(null);
   readonly rejectReason = signal('');
   // Files waiting for their metadata; the submit dialog is open while this is set.
-  readonly pendingFiles = signal<File[] | null>(null);
+  readonly pendingFiles = signal<PendingFile[] | null>(null);
   readonly metadataSubmitted = signal(false);
+  // A single file whose name filled the form: the dialog asks to review what was read.
+  readonly filledFromName = signal(false);
+  // A batch in which every name follows the pattern needs no shared universe, language or canonicity.
+  readonly allNamed = computed(() => this.pendingFiles()?.every(pending => pending.named) ?? false);
+  // Briefly true after a click outside the metadata dialog, to nudge it with Bootstrap's .modal-static.
+  readonly metadataNudge = signal(false);
 
   // Limits mirror the @Size constraints on DocumentMetadataRequest.
   readonly metadataForm = inject(FormBuilder).nonNullable.group({
@@ -227,21 +256,33 @@ export class Documents {
 
   // Unsupported files fail straight away; the rest wait in the metadata dialog until it is submitted.
   uploadFiles(files: FileList | File[]): void {
-    const accepted: File[] = [];
+    const accepted: PendingFile[] = [];
+    const context = { universes: this.knownUniverses(), languages: this.languageOptions.map(option => option.value) };
 
     for (const file of Array.from(files)) {
       const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
       if (ACCEPTED_EXTENSIONS.includes(extension)) {
-        accepted.push(file);
+        accepted.push({ file, named: parseDocumentFilename(file.name, context) });
       } else {
         const item: UploadItem = { key: this.nextUploadKey++, name: file.name, loaded: 0, total: file.size, state: 'error', error: 'Formato no admitido' };
         this.uploads.update(items => [item, ...items]);
       }
     }
 
-    if (accepted.length) {
-      this.metadataSubmitted.set(false);
-      this.pendingFiles.set(accepted);
+    if (!accepted.length) return;
+    this.metadataSubmitted.set(false);
+    this.pendingFiles.set(accepted);
+
+    // A single file: its name fills the form, which the user can still correct before uploading.
+    const named = accepted.length === 1 ? accepted[0].named : null;
+    if (named) this.metadataForm.patchValue(named);
+    this.filledFromName.set(!!named);
+
+    // A batch where every name says it all: the shared fields would be ignored, so they must not block the submit.
+    for (const field of NAMED_FIELDS) {
+      const control = this.metadataForm.controls[field];
+      if (this.allNamed() && accepted.length > 1) control.disable();
+      else control.enable();
     }
   }
 
@@ -256,7 +297,7 @@ export class Documents {
     }
 
     const value = this.metadataForm.getRawValue();
-    const metadata: DocumentMetadata = {
+    const shared: DocumentMetadata = {
       universe: value.universe.trim(),
       work: value.work.trim(),
       lang: value.lang,
@@ -268,10 +309,17 @@ export class Documents {
       originUrl: value.originUrl.trim(),
     };
 
-    files.forEach(file => this.startUpload(file, metadata));
+    // In a batch, each name following the pattern brings its own metadata. A single file already put it in the
+    // form, where the user may have corrected it, so the form wins there.
+    files.forEach(({ file, named }) => this.startUpload(file, files.length > 1 && named ? { ...shared, ...named } : shared));
     this.pendingFiles.set(null);
     // The rest is kept: the next batch usually comes from the same universe and language.
     this.metadataForm.controls.title.reset();
+  }
+
+  // The summary of what a name following the pattern says, shown next to it in a batch.
+  namedSummary(named: FilenameMetadata): string {
+    return [named.universe, named.title, this.documentTypeLabel(named.documentType), this.canonicityLabel(named.canonicity), this.languageLabel(named.lang)].join(' · ');
   }
 
   cancelMetadata(): void {
@@ -328,6 +376,14 @@ export class Documents {
 
   onBackdropClick(event: MouseEvent): void {
     if (event.target === event.currentTarget) this.closeDialog();
+  }
+
+  // A stray click outside would throw away the metadata typed so far, so it does not close the dialog: like
+  // Bootstrap's data-bs-backdrop="static", the dialog only nudges to show it is still waiting. Cancel and Esc close it.
+  onMetadataBackdropClick(event: MouseEvent): void {
+    if (event.target !== event.currentTarget) return;
+    this.metadataNudge.set(true);
+    setTimeout(() => this.metadataNudge.set(false), 200);
   }
 
   onReasonInput(event: Event): void {

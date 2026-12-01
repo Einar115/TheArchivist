@@ -17,7 +17,10 @@ describe('Chat', () => {
   let fixture: ComponentFixture<Chat>;
 
   const root = () => fixture.nativeElement as HTMLElement;
-  const universeSelect = () => root().querySelector<HTMLSelectElement>('.filter-select')!;
+  const universeToggle = () => root().querySelector<HTMLButtonElement>('.universe-filter')!;
+  const universeItems = () => Array.from(root().querySelectorAll<HTMLButtonElement>('.filter-menu .dropdown-item'));
+  const itemNames = (items: HTMLElement[]) => items.map(item => item.textContent?.trim());
+  const activeUniverse = () => root().querySelector('.filter-menu .dropdown-item.active')?.textContent?.trim();
   const canonSwitch = () => root().querySelector<HTMLInputElement>('.canon-filter input')!;
 
   async function render() {
@@ -26,10 +29,10 @@ describe('Chat', () => {
     await fixture.whenStable();
   }
 
-  // What the browser does when the user picks an option: change the value, then fire "change".
-  async function chooseUniverse(value: string) {
-    universeSelect().value = value;
-    universeSelect().dispatchEvent(new Event('change'));
+  // Bootstrap's JavaScript is not loaded in unit tests, so the menu never opens; its items are in the DOM all the
+  // same, and clicking one is what the user does once it is open.
+  async function chooseUniverse(name: string) {
+    universeItems().find(item => item.textContent?.trim() === name)!.click();
     fixture.detectChanges();
     await fixture.whenStable();
   }
@@ -136,12 +139,9 @@ describe('Chat', () => {
   it('offers every approved universe and searches the whole archive by default', async () => {
     await render();
 
-    expect(Array.from(universeSelect().options).map(option => option.text)).toEqual([
-      'Todos los universos',
-      'Sabotage Studio Universe',
-      'The Legend of Zelda',
-    ]);
-    expect(universeSelect().value).toBe('');
+    expect(itemNames(universeItems())).toEqual(['Todos los universos', 'Sabotage Studio Universe', 'The Legend of Zelda']);
+    expect(universeToggle().textContent?.trim()).toBe('Todos los universos');
+    expect(activeUniverse()).toBe('Todos los universos');
     expect(canonSwitch().checked).toBe(false);
     expect(root().querySelector('.filter-chip.is-active')).toBeNull();
   });
@@ -168,7 +168,9 @@ describe('Chat', () => {
     await chooseUniverse('Sabotage Studio Universe');
 
     expect(service.find(id)!.filters).toEqual({ universe: 'Sabotage Studio Universe', canonOnly: false });
-    expect(root().querySelector('.universe-filter')!.classList).toContain('is-active');
+    expect(universeToggle().textContent?.trim()).toBe('Sabotage Studio Universe');
+    expect(activeUniverse()).toBe('Sabotage Studio Universe');
+    expect(universeToggle().classList).toContain('is-active');
     expect(root().querySelector('.canon-filter')!.classList).not.toContain('is-active');
   });
 
@@ -179,7 +181,8 @@ describe('Chat', () => {
     params.next(convertToParamMap({ id }));
     await render();
 
-    expect(universeSelect().value).toBe('Retired Universe');
+    expect(universeToggle().textContent?.trim()).toBe('Retired Universe');
+    expect(activeUniverse()).toBe('Retired Universe');
     expect(canonSwitch().checked).toBe(true);
   });
 
@@ -188,7 +191,7 @@ describe('Chat', () => {
     stubNavigation();
     await render();
 
-    expect(Array.from(universeSelect().options).map(option => option.text)).toEqual(['Todos los universos']);
+    expect(itemNames(universeItems())).toEqual(['Todos los universos']);
 
     component.send('¿Quién es Link?');
     expect(askedFilters).toEqual([NO_FILTERS]);

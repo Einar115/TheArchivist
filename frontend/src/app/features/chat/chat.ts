@@ -101,9 +101,8 @@ export class Chat {
     if (current) this.conversations.stop(current.id);
   }
 
-  setUniverse(event: Event): void {
-    // The "Todos los universos" option has an empty value.
-    const universe = (event.target as HTMLSelectElement).value || null;
+  // null searches every universe.
+  setUniverse(universe: string | null): void {
     this.setFilters({ ...this.filters(), universe });
   }
 

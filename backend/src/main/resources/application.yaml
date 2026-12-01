@@ -1,3 +1,13 @@
+server:
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: ARCHIVIST_SESSION
+        http-only: true
+        same-site: lax
+        path: /
+        
 app:
   bootstrap:
     # Password of the administrator created on a fresh install. Override it in every real deployment.
@@ -25,3 +35,9 @@ spring:
       # Spring AI 2.1 added decision models, auto-configured unless told otherwise. The app does not use them,
       # and the OpenAI one would demand an API key even in dev.
       decision: none
+
+springdoc:
+  # Sorted keys make the generated description stable, so a diff of docs/openapi.yaml only shows real API changes.
+  writer-with-order-by-keys: true
+  # The mappings declare no "produces", and springdoc would then document the bodies as */* instead of JSON.
+  default-produces-media-type: application/json

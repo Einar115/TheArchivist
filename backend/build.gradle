@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
+    id 'org.springdoc.openapi-gradle-plugin' version '2.1.0'
 }
 
 group = 'com.einar115'
@@ -54,4 +55,23 @@ dependencyManagement {
 
 tasks.named('test') {
     useJUnitPlatform()
+}
+
+springBoot {
+    // Writes META-INF/build-info.properties, from which Boot creates a BuildProperties bean.
+    buildInfo {
+        // Without the build time the file only changes with the version, so builds stay up to date.
+        excludes = ['time']
+    }
+}
+
+// ./gradlew generateOpenApiDocs starts the app, saves what /v3/api-docs.yaml serves to docs/openapi.yaml and stops it.
+// The app starts as in dev, so the compose stack (Postgres, Qdrant, Ollama) must be running.
+openApi {
+    // 8081 because the backend container of the compose stack already listens on 8080.
+    apiDocsUrl = 'http://localhost:8081/v3/api-docs.yaml'
+    outputDir = layout.projectDirectory.dir('../docs')
+    outputFileName = 'openapi.yaml'
+    waitTimeInSeconds = 120
+    customBootRun.args.set(['--server.port=8081', '--spring.profiles.active=dev'])
 }

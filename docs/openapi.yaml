@@ -1,0 +1,715 @@
+openapi: 3.1.0
+info:
+  contact:
+    name: Einar115
+    url: https://github.com/Einar115/TheArchivist
+  description: |-
+    Retrieval-augmented chat over the shared-universe lore of video games. Uploaders submit documents, administrators review them, and approved documents are indexed so the chat can answer with numbered citations to its sources.
+
+    **Authentication:** log in with `POST /api/v1/auth/login`; the session travels in the `ARCHIVIST_SESSION` cookie. **CSRF:** every POST and DELETE needs the `XSRF-TOKEN` cookie echoed in the `X-XSRF-TOKEN` header; Swagger UI does this for you.
+  title: The Archivist API
+  version: 0.1.0
+servers:
+- description: The server hosting this description
+  url: /
+tags:
+- description: Retrieval-augmented questions over the approved documents
+  name: Chat
+- description: "Submission, review and removal of lore documents"
+  name: Documents
+- description: "Session login, current user and account creation"
+  name: Auth
+paths:
+  /api/v1/auth/login:
+    post:
+      description: "Starts a session: the response sets the `ARCHIVIST_SESSION` cookie\
+        \ and renews the `XSRF-TOKEN` cookie."
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: "Logged in: the user and their roles"
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: Missing or invalid fields
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: Invalid username or password
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Missing or invalid CSRF token
+      summary: Log in
+      tags:
+      - Auth
+  /api/v1/auth/me:
+    get:
+      description: "The SPA calls it on startup: it also hands out the `XSRF-TOKEN`\
+        \ cookie that the next POST needs."
+      operationId: me
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: The logged-in user
+        "204":
+          description: Nobody is logged in
+      summary: Get the current user
+      tags:
+      - Auth
+  /api/v1/auth/register:
+    post:
+      description: Requires the `ADMIN_DOCUMENTS` role.
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+          description: Missing or invalid fields
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+          description: The username is already taken
+      security:
+      - sessionCookie: []
+      summary: Create a user account
+      tags:
+      - Auth
+  /api/v1/chat:
+    post:
+      description: |-
+        Answers from the approved documents, streamed as server-sent events:
+
+        1. One `sources` event, whose data is the JSON array of the documents the answer is built from (`ChatSourceResponse`), numbered as the answer cites them: `[1]`, `[2]`...
+        2. One unnamed event per token of the answer. A space separates `data:` from the token, which may start with a space of its own. A token with line breaks arrives as several `data:` lines of the same event, to be joined with `\n`.
+
+        `universe` and `canonOnly` narrow the documents searched. Swagger UI waits for the whole stream before showing it.
+      operationId: chat
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |-
+                  event:sources
+                  data: [{"number":1,"documentId":"5f0c…","title":"Hyrule Historia","universe":"The Legend of Zelda","work":null,"canonicity":"CANON"}]
+
+                  data: Hyrule
+
+                  data:  fell [1].
+          description: The event stream
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Missing or invalid fields
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Missing or invalid CSRF token
+      summary: Ask a question
+      tags:
+      - Chat
+  /api/v1/chat/universes:
+    get:
+      description: "The values the `universe` filter of the chat can take, sorted\
+        \ alphabetically."
+      operationId: universes
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+          description: The universe names
+      summary: List the universes with approved documents
+      tags:
+      - Chat
+  /api/v1/documents:
+    get:
+      description: An `UPLOADER` gets the documents they submitted; an `ADMIN_DOCUMENTS`
+        user gets every document.
+      operationId: getDocuments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentSummaryResponse"
+          description: "The documents, with their review status"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+      security:
+      - sessionCookie: []
+      summary: List documents
+      tags:
+      - Documents
+  /api/v1/documents/submit:
+    post:
+      description: "Uploads a PDF, Word, Markdown or plain-text file, up to 10 MB,\
+        \ with its lore metadata as form fields. The text is extracted now, and the\
+        \ document waits as `PENDING` until an administrator approves it. Requires\
+        \ the `UPLOADER` role."
+      operationId: submit
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                metadata:
+                  $ref: "#/components/schemas/DocumentMetadataRequest"
+              required:
+              - file
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+          description: Submitted and waiting for review
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+          description: "Empty file, file name too long, or invalid metadata"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+          description: The same file was already submitted
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+          description: The file exceeds the upload size limit
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+          description: The file type is not supported
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+          description: No text could be extracted from the file
+      security:
+      - sessionCookie: []
+      summary: Submit a document for review
+      tags:
+      - Documents
+  /api/v1/documents/{id}:
+    delete:
+      description: "Removes the document and its vectors, whatever its status. Requires\
+        \ the `ADMIN_DOCUMENTS` role."
+      operationId: delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: No document with that id
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Another administrator changed the document meanwhile
+      security:
+      - sessionCookie: []
+      summary: Delete a document
+      tags:
+      - Documents
+  /api/v1/documents/{id}/approve:
+    post:
+      description: "Indexes the document into the vector store, so the chat can use\
+        \ it. Requires the `ADMIN_DOCUMENTS` role."
+      operationId: approveDocument
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Approved and indexed
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: No document with that id
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The document is not pending review, or another administrator\
+            \ changed it meanwhile"
+      security:
+      - sessionCookie: []
+      summary: Approve a pending document
+      tags:
+      - Documents
+  /api/v1/documents/{id}/content:
+    get:
+      description: "What the chat would read once approved, to review it first. Requires\
+        \ the `ADMIN_DOCUMENTS` role."
+      operationId: getDocumentContent
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentContentResponse"
+          description: The document and its text
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentContentResponse"
+          description: No document with that id
+      security:
+      - sessionCookie: []
+      summary: Get the extracted text of a document
+      tags:
+      - Documents
+  /api/v1/documents/{id}/reject:
+    post:
+      description: The optional reason is shown to the uploader in their document
+        list. Requires the `ADMIN_DOCUMENTS` role.
+      operationId: reject
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequest"
+        required: true
+      responses:
+        "204":
+          description: Rejected
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: The reason is longer than 500 characters
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "No valid session: log in first"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The user lacks the required role, or the CSRF token is missing"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: No document with that id
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: "The document is not pending review, or another administrator\
+            \ changed it meanwhile"
+      security:
+      - sessionCookie: []
+      summary: Reject a pending document
+      tags:
+      - Documents
+components:
+  schemas:
+    AuthRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 1
+      required:
+      - password
+      - username
+    AuthResponse:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+        username:
+          type: string
+    ChatRequest:
+      type: object
+      properties:
+        canonOnly:
+          type: boolean
+        question:
+          type: string
+          maxLength: 2000
+          minLength: 0
+        universe:
+          type: string
+          maxLength: 100
+          minLength: 0
+      required:
+      - question
+    ChatSourceResponse:
+      properties:
+        canonicity:
+          type: string
+        documentId:
+          type: string
+        number:
+          type: integer
+          format: int32
+        title:
+          type: string
+        universe:
+          type: string
+        work:
+          type: string
+    DocumentContentResponse:
+      type: object
+      properties:
+        content:
+          type: string
+        id:
+          type: string
+          format: uuid
+    DocumentMetadataRequest:
+      type: object
+      properties:
+        author:
+          type: string
+          maxLength: 150
+          minLength: 0
+        canonicity:
+          type: string
+          enum:
+          - CANON
+          - SEMI_CANON
+          - NON_CANON
+          - SPECULATION
+        documentType:
+          type: string
+          enum:
+          - OFFICIAL_GUIDE
+          - WIKI
+          - TRANSCRIPT
+          - ARTBOOK
+          - ANALYSIS
+          - OTHER
+        lang:
+          type: string
+          minLength: 1
+          pattern: "[a-z]{2}"
+        originUrl:
+          type: string
+          maxLength: 500
+          minLength: 0
+        title:
+          type: string
+          maxLength: 200
+          minLength: 0
+        universe:
+          type: string
+          maxLength: 100
+          minLength: 0
+        work:
+          type: string
+          maxLength: 150
+          minLength: 0
+      required:
+      - canonicity
+      - lang
+      - universe
+    DocumentSummaryResponse:
+      type: object
+      properties:
+        canonicity:
+          type: string
+          enum:
+          - CANON
+          - SEMI_CANON
+          - NON_CANON
+          - SPECULATION
+        chunkCount:
+          type: integer
+          format: int32
+        documentType:
+          type: string
+          enum:
+          - OFFICIAL_GUIDE
+          - WIKI
+          - TRANSCRIPT
+          - ARTBOOK
+          - ANALYSIS
+          - OTHER
+        fileSize:
+          type: integer
+          format: int64
+        filename:
+          type: string
+        id:
+          type: string
+          format: uuid
+        lang:
+          type: string
+        rejectionReason:
+          type: string
+        status:
+          type: string
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
+        title:
+          type: string
+        universe:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+        uploadedBy:
+          type: string
+        work:
+          type: string
+    ErrorResponse:
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        path:
+          type: string
+        status:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+        validationErrors:
+          type: object
+          additionalProperties:
+            type: string
+    RejectRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 0
+    SubmitResponse:
+      type: object
+      properties:
+        filename:
+          type: string
+        id:
+          type: string
+          format: uuid
+        lang:
+          type: string
+        status:
+          type: string
+        universe:
+          type: string
+    UserRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          maxLength: 2147483647
+          minLength: 8
+        role:
+          type: string
+          enum:
+          - UPLOADER
+          - ADMIN_DOCUMENTS
+        username:
+          type: string
+          minLength: 1
+      required:
+      - password
+      - role
+      - username
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int32
+        role:
+          type: string
+          enum:
+          - UPLOADER
+          - ADMIN_DOCUMENTS
+        username:
+          type: string
+  securitySchemes:
+    sessionCookie:
+      description: Session cookie set by POST /api/v1/auth/login.
+      in: cookie
+      name: ARCHIVIST_SESSION
+      type: apiKey

@@ -1,12 +1,3 @@
-app:
-  cors:
-    allowed-origins: http://localhost:4200
-
-  jwt:
-    secret: example-of-a-secret-for-jwt-1234456789 #For example
-    access-token-expiration: 900000 # 15 min
-    refresh-token-expiration: 604800000 # 7 days
-
 spring:
   autoconfigure:
     exclude:
@@ -47,16 +38,19 @@ spring:
     ollama:
       base-url: http://localhost:11434
       chat:
-        model: ${CHAT_MODEL:qwen3:1.7b}
+        model: ${CHAT_MODEL:qwen3:8b}
         temperature: 0.3
+        num-ctx: 8192
+        think: false
       embedding:
-        model: ${EMBEDDING_MODEL:nomic-embed-text}
+        model: ${EMBEDDING_MODEL:qwen3-embedding:0.6b}
 
     vectorstore:
       qdrant:
         host: localhost
         port: 6334
         initialize-schema: true
+        dimensions: 1024
 
 springdoc:
   api-docs:
@@ -64,3 +58,7 @@ springdoc:
 
   swagger-ui:
     enabled: true
+    # Makes "Try it out" read the XSRF-TOKEN cookie and send it as X-XSRF-TOKEN.
+    # Without this every POST/DELETE from Swagger is rejected by the CsrfFilter.
+    csrf:
+      enabled: true

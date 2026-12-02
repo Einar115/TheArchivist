@@ -1,26 +1,50 @@
-import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { IngestResponse } from '../models/documents.model';
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpEvent } from '@angular/common/http';
+import { Observable, map } from 'rxjs';
+import { DocumentContentResponse, DocumentMetadata, DocumentSummary, SubmitResponse } from '../models/documents.model';
 import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
 export class DocumentService {
   private readonly apiUrl = `${environment.BACKEND_URL}/api/v1/documents`;
+  private readonly http = inject(HttpClient);
 
-  constructor(private http: HttpClient) {}
+  // The backend scopes the list by role: an UPLOADER only gets their own submissions, an admin gets everything.
+  list(): Observable<DocumentSummary[]> {
+    return this.http.get<DocumentSummary[]>(this.apiUrl).pipe(map(docs => [...docs].sort(pendingFirstThenNewest)));
+  }
 
-  upload(file: File, game?: string): Observable<IngestResponse> {
+  preview(id: string): Observable<string> {
+    return this.http.get<DocumentContentResponse>(`${this.apiUrl}/${id}/content`).pipe(map(response => response.content));
+  }
+
+  approve(id: string): Observable<void> {
+    return this.http.post<void>(`${this.apiUrl}/${id}/approve`, null);
+  }
+
+  reject(id: string, reason?: string): Observable<void> {
+    // Always a JSON body: the endpoint answers 400 when it is missing, even if there is no reason.
+    return this.http.post<void>(`${this.apiUrl}/${id}/reject`, { reason: reason ?? null });
+  }
+
+  delete(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/${id}`);
+  }
+
+  submit(file: File, metadata: DocumentMetadata): Observable<HttpEvent<SubmitResponse>> {
     const formData = new FormData();
     formData.append('file', file);
-    if (game) {
-      formData.append('game', game);
+    // Bound by @ModelAttribute on the backend: one form field per DocumentMetadataRequest component.
+    // Empty optional fields are left out rather than sent as "".
+    for (const [name, value] of Object.entries(metadata)) {
+      if (value) formData.append(name, value);
     }
 
-    return this.http.post<IngestResponse>(`${this.apiUrl}/ingest`, formData);
+    return this.http.post<SubmitResponse>(`${this.apiUrl}/submit`, formData, { reportProgress: true, observe: 'events' });
   }
+}
 
-  delete(documentId: string): Observable<void> {
-    return this.http.delete<void>(`${this.apiUrl}/${documentId}`);
-  }
+function pendingFirstThenNewest(a: DocumentSummary, b: DocumentSummary): number {
+  if ((a.status === 'PENDING') !== (b.status === 'PENDING')) return a.status === 'PENDING' ? -1 : 1;
+  return Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt);
 }

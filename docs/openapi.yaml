@@ -8,7 +8,7 @@ info:
 
     **Authentication:** log in with `POST /api/v1/auth/login`; the session travels in the `ARCHIVIST_SESSION` cookie. **CSRF:** every POST and DELETE needs the `XSRF-TOKEN` cookie echoed in the `X-XSRF-TOKEN` header; Swagger UI does this for you.
   title: The Archivist API
-  version: 0.0.1-SNAPSHOT
+  version: 0.1.0
 servers:
 - description: The server hosting this description
   url: /
